@@ -668,7 +668,7 @@ function traceDown(p,e){if(tr.opts){const i=nearTraceEdge(p);if(i>=0){tr.pins.ha
   if(P.length>=3&&dist(v,P[0])<12/ppi()){traceClose();return}
   if(P.length&&dist(v,P[P.length-1])<1e-3)return;P.push(v);over();status()}
 function traceKey(k){if(k==='escape'){traceCancel();over();status()}else if(k==='backspace'&&!tr.opts){tr.pts.pop();over();status()}else if(k==='enter'&&!tr.opts&&tr.pts.length>=3)traceClose()}
-function traceCancel(){if(tr.base){st.segs=tr.base.segs;st.pieces=tr.base.pieces;analyzeRender()}tr={pts:[],opts:null,list:[],sel:-1,pins:new Set(),base:null};$('#trPanel').hidden=true}
+function traceCancel(){if(tr.prevView){view.z=tr.prevView.z;view.cx=tr.prevView.cx;view.cy=tr.prevView.cy}if(tr.base){st.segs=tr.base.segs;st.pieces=tr.base.pieces;analyzeRender()}else render();tr={pts:[],opts:null,list:[],sel:-1,pins:new Set(),base:null};$('#trPanel').hidden=true}
 function* traceOrders(n){const idx=[...Array(n).keys()];
   if(n<=6){const perm=(a,k)=>{if(k===a.length){out.push(a.slice());return}for(let i=k;i<a.length;i++){[a[k],a[i]]=[a[i],a[k]];perm(a,k+1);[a[k],a[i]]=[a[i],a[k]]}};const out=[];perm(idx,0);yield* out;return}
   const L=i=>dist(tr.pts[i],tr.pts[(i+1)%n]);yield idx.slice().sort((a,b)=>L(b)-L(a));yield idx.slice().sort((a,b)=>L(a)-L(b));
@@ -698,13 +698,19 @@ function traceCompute(P){const n=P.length,edges=P.map((v,i)=>[v,P[(i+1)%n]]),fil
   list.sort((a,b)=>a.bad-b.bad||a.secs-b.secs||a.pcs-b.pcs||a.narrow-b.narrow||a.len-b.len);
   st.segs=base.segs;st.pieces=base.pieces;
   if(!list.length){toast('Couldn’t turn that shape into seams. Try moving a node.');analyzeRender();return}
-  tr.base=base;tr.opts=list;tr.pins=new Set();tr.tried=tried;$('#trPanel').hidden=false;traceFilter();status()}
+  tr.base=base;tr.opts=list;tr.pins=new Set();tr.tried=tried;$('#trPanel').hidden=false;
+  tr.prevView={z:view.z,cx:view.cx,cy:view.cy};traceFilter();traceZoom();status()}
+function traceBox(){const xs=tr.pts.map(v=>v[0]),ys=tr.pts.map(v=>v[1]),x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys),m=Math.max(0.75,0.35*Math.max(x1-x0,y1-y0));return [x0-m,y0-m,x1+m,y1+m]}
+function traceZoom(){const [x0,y0,x1,y1]=traceBox(),stg=$('#stage').getBoundingClientRect(),ph=$('#trPanel').getBoundingClientRect().height+16,
+    visH=Math.max(120,stg.height-ph),bw=st.W+2*PAD,bh=st.H+2*PAD,base=Math.min(stg.width/bw,stg.height/bh);
+  const z=Math.min(16,Math.max(1,Math.min(stg.width/((x1-x0)*base),visH/((y1-y0)*base))));view.z=z;view.cx=(x0+x1)/2;view.cy=(y0+y1)/2;render();
+  if(z>1){view.cy+=(ph/2)/ppi();render()}}
 function traceFilter(last){const L=tr.opts.filter(o=>[...tr.pins].every(i=>o.through[i]));
   if(!L.length){tr.pins.delete(last);toast('No layout keeps all of those edges running straight through.');return}
   tr.list=L;traceShow(0);over();status()}
 function traceShow(i){tr.sel=i;const o=tr.list[i];st.segs=JSON.parse(JSON.stringify(o.segs));st.pieces=o.pieces.map(z=>({poly:z.poly,c:z.c}));analyzeRender(false);
-  const W=st.W,H=st.H,shown=tr.list.slice(0,12);
-  $('#trOpts').innerHTML=shown.map((o,j)=>`<button data-i="${j}" aria-pressed="${j===i}"><svg viewBox="-0.2 -0.2 ${W+0.4} ${H+0.4}">${o.pieces.map(z=>`<path d="${pathD(z.poly)}" fill="${z.c<0?'#123f31':esc((st.pal[z.c]||st.pal[0]).h)}" stroke="#000" stroke-opacity=".5" stroke-width="${Math.max(W,H)/150}"/>`).join('')}<path d="${pathD(tr.pts)}" fill="none" stroke="#f5b700" stroke-width="${Math.max(W,H)/90}"/></svg>${o.pcs} new piece${o.pcs===1?'':'s'} · ${o.secs} section${o.secs===1?'':'s'}${o.bad?'<br><span class="bad">needs a set-in seam</span>':o.narrow?`<br>${o.narrow} narrow`:''}</button>`).join('');
+  const shown=tr.list.slice(0,12),[bx0,by0,bx1,by1]=traceBox(),side=Math.max(bx1-bx0,by1-by0),cx0=(bx0+bx1)/2-side/2,cy0=(by0+by1)/2-side/2,baseIds=new Set(tr.base.segs.map(z=>z.id));
+  $('#trOpts').innerHTML=shown.map((o,j)=>`<button data-i="${j}" aria-pressed="${j===i}"><svg viewBox="${cx0} ${cy0} ${side} ${side}">${o.pieces.map(z=>`<path d="${pathD(z.poly)}" fill="${z.c<0?'#123f31':esc((st.pal[z.c]||st.pal[0]).h)}" stroke="#000" stroke-opacity=".5" stroke-width="${side/160}"/>`).join('')}${o.segs.filter(z=>!baseIds.has(z.id)).map(z=>`<line x1="${z.p[0]}" y1="${z.p[1]}" x2="${z.q[0]}" y2="${z.q[1]}" stroke="#fff" stroke-width="${side/75}"/>`).join('')}<path d="${pathD(tr.pts)}" fill="none" stroke="#f5b700" stroke-width="${side/110}" stroke-dasharray="${side/40} ${side/60}"/></svg>${o.pcs} new piece${o.pcs===1?'':'s'} · ${o.secs} section${o.secs===1?'':'s'}${o.bad?'<br><span class="bad">needs a set-in seam</span>':o.narrow?`<br>${o.narrow} narrow`:''}</button>`).join('');
   $('#trInfo').textContent=` ${tr.list.length} layout${tr.list.length===1?'':'s'}${tr.pins.size?` keep${tr.list.length===1?'s':''} your ${tr.pins.size} chosen edge${tr.pins.size>1?'s':''} straight through`:''}${tr.list.length>12?' (best 12 shown)':''}`}
 $('#trOpts').addEventListener('click',e=>{const b=e.target.closest('button');if(b)traceShow(+b.dataset.i)});
 $('#trUse').onclick=()=>{if(!tr.opts)return;const o=tr.list[tr.sel];st.segs=tr.base.segs;st.pieces=tr.base.pieces;push();st.segs=JSON.parse(JSON.stringify(o.segs));st.pieces=o.pieces.map(z=>({poly:z.poly,c:z.c}));
