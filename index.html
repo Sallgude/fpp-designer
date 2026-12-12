@@ -48,8 +48,16 @@ button{cursor:pointer}
 .tg input{width:18px;height:18px;accent-color:var(--acc)}
 .sp{flex:1}
 .stage{position:relative;flex:1;min-height:420px}
-.stage svg{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair;user-select:none}
-.stage svg[hidden]{display:none}#qs{cursor:default}
+.stage>svg{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair;user-select:none}
+.stage>svg[hidden]{display:none}#qs{cursor:default}
+.trp{position:absolute;left:8px;right:8px;bottom:8px;background:rgba(14,40,31,.94);border:1px solid #ffffff33;border-radius:12px;padding:8px 10px;color:#eef5f1;z-index:5}
+.trp[hidden]{display:none}
+.trh{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:14px}.trh .note{color:#cfe3d9}.trh .ib{min-height:38px}
+.tro{display:flex;gap:8px;overflow-x:auto;padding:6px 0 2px;scroll-snap-type:x mandatory}
+.tro button{flex:none;scroll-snap-align:start;width:118px;background:#174c3a;border:2px solid #ffffff22;border-radius:10px;color:#eef5f1;padding:5px;font-size:12px;text-align:center;cursor:pointer}
+.tro button[aria-pressed=true]{border-color:#f5b700}
+.tro svg{width:100%;height:auto;display:block;background:#1c5a45;border-radius:6px;margin-bottom:4px}
+.tro .bad{color:#ff8a7a}
 .bt{display:contents}.bt[hidden]{display:none}
 .status{padding:8px max(2vw,12px);font-size:14px;color:#cfe3d9;background:var(--mat2);min-height:40px}
 .status b{color:var(--acc);font-weight:600}
@@ -67,6 +75,7 @@ button{cursor:pointer}
     <span class="bt" id="blockTools">
     <div class="seg" role="group" aria-label="Tool">
       <button id="mCut" aria-pressed="true" title="Cut (C)">Cut</button>
+      <button id="mTrace" aria-pressed="false" title="Trace a shape (T)">Trace</button>
       <button id="mPaint" aria-pressed="false" title="Paint (P)">Paint</button>
       <button id="mMerge" aria-pressed="false" title="Merge (M)">Merge</button>
       <button id="mDel" aria-pressed="false" title="Delete seam (D)">Delete seam</button>
@@ -91,7 +100,13 @@ button{cursor:pointer}
     <label class="tg"><input type="checkbox" id="qSeams" checked>Seams</label>
     </span>
   </div>
-  <div class="stage" id="stage"><svg id="ed" xmlns="http://www.w3.org/2000/svg"><defs><pattern id="nofab" width="0.25" height="0.25" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="0.25" height="0.25" fill="#123f31"/><rect width="0.08" height="0.25" fill="#2b6b55"/></pattern></defs><g id="gb"></g><g id="go"></g></svg><svg id="qs" xmlns="http://www.w3.org/2000/svg" hidden><g id="qb"></g><g id="qo"></g></svg></div>
+  <div class="stage" id="stage"><svg id="ed" xmlns="http://www.w3.org/2000/svg"><defs><pattern id="nofab" width="0.25" height="0.25" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="0.25" height="0.25" fill="#123f31"/><rect width="0.08" height="0.25" fill="#2b6b55"/></pattern></defs><g id="gb"></g><g id="go"></g></svg><svg id="qs" xmlns="http://www.w3.org/2000/svg" hidden><g id="qb"></g><g id="qo"></g></svg>
+    <div class="trp" id="trPanel" hidden>
+      <div class="trh"><b>Pick a layout</b><span class="note" id="trInfo"></span><span class="sp"></span>
+        <label class="tg"><input type="checkbox" id="trFill" checked>Fill with fabric</label>
+        <button class="ib" id="trUse">Use this</button><button class="ib" id="trCancel">Cancel</button></div>
+      <div class="tro" id="trOpts"></div>
+    </div></div>
   <div class="status" id="status"></div>
 </section>
 
@@ -272,6 +287,7 @@ details.more{margin:6px 0}details.more summary{font-size:15px;font-weight:500;mi
     <li>Solid red pieces can’t be sewn with straight seams (they’d need a set-in “Y” seam). Delete or move a seam so a straight line runs all the way across.</li>
     <li>Red dashed outlines mark narrow pieces, which are fiddly to sew. Set the width under Sewing plan, or 0 to turn it off.</li>
     <li>Merge joins exactly two pieces, if together they make a straight-sided shape. Delete seam removes a whole seam.</li>
+    <li>Trace: click nodes around a shape, close it, then pick one of the suggested layouts. Click an edge of the shape to keep it as a seam that runs straight through, and the choices narrow down.</li>
     <li>In Adjust, drop a node on another node or seam (green ring) to join them there. Hold Alt to move without snapping.</li>
     <li>Scroll or + / − to zoom; space-drag or right-drag to pan; 0 fits the block.</li>
     <li>Keys: C cut, P paint, M merge, D delete seam, A adjust, 1–9 fabrics, Ctrl+Z undo.</li>
@@ -529,6 +545,11 @@ function over(){let s='';const k=ppi(),r=5/k,W=st.W,H=st.H;
     if(pend){const seg=previewCut(pend,cur);if(seg)s+=ln(seg[0],seg[1],'#f5b700',2,'stroke-dasharray="6 4"');
       s+=ln(pend,cur,'#f5b700',3)+`<circle cx="${pend[0]}" cy="${pend[1]}" r="${r}" fill="#f5b700"/>`}
     s+=`<circle cx="${cur[0]}" cy="${cur[1]}" r="${r}" fill="none" stroke="#f5b700" stroke-width="2" vector-effect="non-scaling-stroke"/>`}
+  if(mode==='trace'){const P=tr.pts,n=P.length;
+    if(tr.opts){for(let i=0;i<n;i++){const a=P[i],b=P[(i+1)%n],pin=tr.pins.has(i);s+=ln(a,b,pin?'#f5b700':'#ffffff',pin?5:(trHov===i?4:2),pin?'':'stroke-dasharray="5 4"')}}
+    else{for(let i=0;i+1<n;i++)s+=ln(P[i],P[i+1],'#f5b700',3);if(n&&cur)s+=ln(P[n-1],cur,'#f5b700',2,'stroke-dasharray="5 4"');
+      P.forEach((v,i)=>{s+=`<circle cx="${v[0]}" cy="${v[1]}" r="${(i===0&&n>=3?7:4.5)/k}" fill="${i===0&&n>=3?'#5be38a':'#f5b700'}" stroke="#0b0f0d" stroke-width="1" vector-effect="non-scaling-stroke"/>`});
+      if(cur)s+=`<circle cx="${cur[0]}" cy="${cur[1]}" r="${r}" fill="none" stroke="#f5b700" stroke-width="2" vector-effect="non-scaling-stroke"/>`}}
   go.innerHTML=s}
 
 /* ---------- input ---------- */
@@ -593,6 +614,7 @@ svg.addEventListener('pointerdown',e=>{if(e.isPrimary){ptrs.clear();pinch=null;p
   if(e.button===1||e.button===2||spaceDown){e.preventDefault();try{svg.setPointerCapture(e.pointerId)}catch(x){}pan={x:e.clientX,y:e.clientY,cx:view.cx,cy:view.cy,k:ppi()};svg.style.cursor='grabbing';return}
   if(e.button)return;e.preventDefault();try{svg.setPointerCapture(e.pointerId)}catch(x){}const p=toIn(e);
   if(mode==='cut'){const s=snapPt(p,e);if(!pend){pend=s;downPx=[e.clientX,e.clientY];cur=s}else{const a=pend;pend=null;cutSym(a,s)}over();status()}
+  else if(mode==='trace')traceDown(p,e);
   else if(mode==='paint'){push();paintChanged=false;painting=true;paintAt(p)}
   else if(mode==='adjust'){const h=nearHandle(p);if(h){startDrag(h);dragging=true}}
   else if(mode==='delete'){const s=segNear(p,10/ppi());if(s){hovSeg=null;deleteSeam(s)}}
@@ -604,7 +626,7 @@ svg.addEventListener('pointermove',e=>{if(ptrs.has(e.pointerId))ptrs.set(e.point
     const q=new DOMPoint(mx,my).matrixTransform(svg.getScreenCTM().inverse());view.cx+=pinch.wx-q.x;view.cy+=pinch.wy-q.y;render();return}
   if(pan){view.cx=pan.cx-(e.clientX-pan.x)/pan.k;view.cy=pan.cy-(e.clientY-pan.y)/pan.k;render();return}
   const p=toIn(e);curRaw=p;
-  if(mode==='cut')cur=snapPt(p,e);else if(mode==='adjust'){if(drag)moveDrag(p,e.altKey);else hovH=nearHandle(p)}
+  if(mode==='cut'||mode==='trace'){cur=snapPt(p,e);if(mode==='trace'&&tr.opts)trHov=nearTraceEdge(p)}else if(mode==='adjust'){if(drag)moveDrag(p,e.altKey);else hovH=nearHandle(p)}
   else if(mode==='delete')hovSeg=segNear(p,10/ppi());else{hov=leafAt(p);if(painting)paintAt(p)}over();status()});
 const endPtr=e=>{ptrs.delete(e.pointerId);if(pinch){if(ptrs.size<2)pinch=null;return true}if(pan){pan=null;svg.style.cursor='';return true}return false};
 svg.addEventListener('pointercancel',e=>{endPtr(e);cancelAction();over()});
@@ -618,8 +640,8 @@ svg.addEventListener('pointerup',e=>{if(endPtr(e))return;if(drag){const d=drag;d
 svg.addEventListener('pointerleave',()=>{hov=null;hovSeg=null;if(!pend)cur=null;over()});
 function paintAt(p){let ch=false;for(const q of [p,...symT().map(T=>T(p))]){const l=leafAt(q);if(l&&l.c!==cc){l.c=cc;ch=true}}if(ch){paintChanged=true;render()}}
 
-function setMode(m){mode=m;pend=null;hov=null;hovSeg=null;mSel=null;for(const [id,v] of [['mCut','cut'],['mPaint','paint'],['mMerge','merge'],['mDel','delete'],['mAdj','adjust']])$('#'+id).setAttribute('aria-pressed',m===v);over();status()}
-$('#mCut').onclick=()=>setMode('cut');$('#mPaint').onclick=()=>setMode('paint');$('#mMerge').onclick=()=>setMode('merge');$('#mDel').onclick=()=>setMode('delete');$('#mAdj').onclick=()=>setMode('adjust');
+function setMode(m){if(m!=='trace'&&mode==='trace')traceCancel();mode=m;pend=null;hov=null;hovSeg=null;mSel=null;for(const [id,v] of [['mCut','cut'],['mTrace','trace'],['mPaint','paint'],['mMerge','merge'],['mDel','delete'],['mAdj','adjust']])$('#'+id).setAttribute('aria-pressed',m===v);over();status()}
+$('#mCut').onclick=()=>setMode('cut');$('#mTrace').onclick=()=>setMode('trace');$('#mPaint').onclick=()=>setMode('paint');$('#mMerge').onclick=()=>setMode('merge');$('#mDel').onclick=()=>setMode('delete');$('#mAdj').onclick=()=>setMode('adjust');
 function doUndo(){if(!undo.length)return;redo.push(snap());load(JSON.parse(undo.pop()));commit()}
 function doRedo(){if(!redo.length)return;undo.push(snap());load(JSON.parse(redo.pop()));commit()}
 $('#bUndo').onclick=doUndo;$('#bRedo').onclick=doRedo;
@@ -633,10 +655,66 @@ document.addEventListener('keydown',e=>{if(e.target.matches('input,select,textar
   if((e.ctrlKey||e.metaKey)&&k==='z'){e.preventDefault();e.shiftKey?doRedo():doUndo();return}
   if((e.ctrlKey||e.metaKey)&&k==='y'){e.preventDefault();doRedo();return}
   if(e.ctrlKey||e.metaKey||e.altKey)return;
-  if(k==='escape'){pend=null;mSel=null;over();status()}else if(k==='c')setMode('cut');else if(k==='p')setMode('paint');else if(k==='m')setMode('merge');else if(k==='d')setMode('delete');else if(k==='a')setMode('adjust');
+  if(mode==='trace'&&(k==='escape'||k==='enter'||k==='backspace')){e.preventDefault();traceKey(k);return}
+  if(k==='escape'){pend=null;mSel=null;over();status()}else if(k==='c')setMode('cut');else if(k==='t')setMode('trace');else if(k==='p')setMode('paint');else if(k==='m')setMode('merge');else if(k==='d')setMode('delete');else if(k==='a')setMode('adjust');
   else if(/^[1-9]$/.test(k)&&st.pal[+k-1]){cc=+k-1;palette()}});
+/* ---------- trace: draw a shape's outline, then choose how it becomes straight seams ---------- */
+let tr={pts:[],opts:null,list:[],sel:-1,pins:new Set(),base:null},trHov=-1;
+const pipPoly=(P,x)=>{let ins=false;for(let i=0,j=P.length-1;i<P.length;j=i++){const a=P[i],b=P[j];if((a[1]>x[1])!==(b[1]>x[1])&&x[0]<(b[0]-a[0])*(x[1]-a[1])/(b[1]-a[1])+a[0])ins=!ins}return ins};
+function segX(a,b,c,d){const r=xLines(a,b,c,d);return r&&r[0]>1e-6&&r[0]<1-1e-6&&r[1]>1e-6&&r[1]<1-1e-6}
+function nearTraceEdge(p){const P=tr.pts,n=P.length,tol=12/ppi();let b=-1,bd=tol;for(let i=0;i<n;i++){const a=P[i],c=P[(i+1)%n],d=sub(c,a),t=Math.max(0,Math.min(1,dot(sub(p,a),d)/dot(d,d))),dd=dist([a[0]+d[0]*t,a[1]+d[1]*t],p);if(dd<bd){bd=dd;b=i}}return b}
+function traceDown(p,e){if(tr.opts){const i=nearTraceEdge(p);if(i>=0){tr.pins.has(i)?tr.pins.delete(i):tr.pins.add(i);traceFilter(i)}return}
+  const v=snapPt(p,e),P=tr.pts;if(v[0]<-1e-6||v[1]<-1e-6||v[0]>st.W+1e-6||v[1]>st.H+1e-6){toast('Keep the shape inside the block.');return}
+  if(P.length>=3&&dist(v,P[0])<12/ppi()){traceClose();return}
+  if(P.length&&dist(v,P[P.length-1])<1e-3)return;P.push(v);over();status()}
+function traceKey(k){if(k==='escape'){traceCancel();over();status()}else if(k==='backspace'&&!tr.opts){tr.pts.pop();over();status()}else if(k==='enter'&&!tr.opts&&tr.pts.length>=3)traceClose()}
+function traceCancel(){if(tr.base){st.segs=tr.base.segs;st.pieces=tr.base.pieces;analyzeRender()}tr={pts:[],opts:null,list:[],sel:-1,pins:new Set(),base:null};$('#trPanel').hidden=true}
+function* traceOrders(n){const idx=[...Array(n).keys()];
+  if(n<=6){const perm=(a,k)=>{if(k===a.length){out.push(a.slice());return}for(let i=k;i<a.length;i++){[a[k],a[i]]=[a[i],a[k]];perm(a,k+1);[a[k],a[i]]=[a[i],a[k]]}};const out=[];perm(idx,0);yield* out;return}
+  const L=i=>dist(tr.pts[i],tr.pts[(i+1)%n]);yield idx.slice().sort((a,b)=>L(b)-L(a));yield idx.slice().sort((a,b)=>L(a)-L(b));
+  for(let r=0;r<n;r++){yield idx.map(i=>(i+r)%n);yield idx.map(i=>(r-i+n)%n)}
+  let seed=11;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+  for(;;){const a=idx.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[a[i],a[j]]=[a[j],a[i]]}yield a}}
+function traceClose(){const P=tr.pts.slice(),n=P.length;
+  for(let i=0;i<n;i++)for(let j=i+2;j<n;j++){if(i===0&&j===n-1)continue;if(segX(P[i],P[(i+1)%n],P[j],P[(j+1)%n])){toast('The outline crosses itself. Move or remove a node.');return}}
+  if(Math.abs(area(P))<0.02){toast('That shape is too small.');return}
+  toast('Working out the layouts…');setTimeout(()=>traceCompute(P),30)}
+function traceCompute(P){const n=P.length,edges=P.map((v,i)=>[v,P[(i+1)%n]]),fill=$('#trFill').checked,fc=cc;
+  const base={segs:JSON.parse(JSON.stringify(st.segs)),pieces:st.pieces.map(z=>({poly:z.poly,c:z.c}))},n0=base.pieces.length;
+  const ext0=exts();base.segs.forEach(z=>ext0[z.id]=[z.p,z.q]);const onSeam=P.map(v=>Object.values(ext0).some(e=>onExt(v,e,1e-3)));
+  const seen=new Map(),t0=performance.now(),idSave=nextId;let tried=0;
+  for(const ord of traceOrders(n)){if(performance.now()-t0>2500||tried>=5040)break;tried++;
+    st.segs=JSON.parse(JSON.stringify(base.segs));st.pieces=base.pieces.map(z=>({poly:z.poly,c:z.c}));const had=new Set(st.segs.map(z=>z.id));
+    for(const i of ord)addCut(edges[i][0],edges[i][1]);
+    if(fill)st.pieces.forEach(l=>{if(pipPoly(P,centroid(l.poly)))l.c=fc});
+    const sig=st.segs.map(z=>[z.p,z.q].map(v=>v[0].toFixed(3)+','+v[1].toFixed(3)).sort().join(';')).sort().join('|');if(seen.has(sig))continue;
+    const added=st.segs.filter(z=>!had.has(z.id));
+    const through=edges.map(([a,b],i)=>{const z=added.find(q=>onLine(a,q.p,q.q)&&onLine(b,q.p,q.q));if(!z)return true;const d=sub(b,a),L2=dot(d,d),L=Math.sqrt(L2),ts=[dot(sub(z.p,a),d)/L2,dot(sub(z.q,a),d)/L2];
+      return (Math.min(...ts)<-0.02/L||onSeam[i])&&(Math.max(...ts)>1+0.02/L||onSeam[(i+1)%n])});
+    seen.set(sig,{segs:JSON.parse(JSON.stringify(st.segs)),pieces:st.pieces.map(z=>({poly:z.poly,c:z.c})),through,len:added.reduce((t,z)=>t+dist(z.p,z.q),0)})}
+  const cnt=u=>u.t==='s'?[1,0]:u.t==='x'?[u.p.length,u.p.length]:(a=>[a[0][0]+a[1][0],a[0][1]+a[1][1]])([cnt(u.u[0]),cnt(u.u[1])]);
+  const list=[...seen.values()];
+  for(const o of list){st.segs=o.segs;st.pieces=o.pieces;const L=live(),r=L.length?cnt(planSew(L,st.segs,150)):[0,0];o.secs=r[0];o.bad=r[1];o.pcs=st.pieces.length-n0;o.narrow=narrowMin>0?L.filter(l=>minW(l.poly)<narrowMin-1e-9).length:0}
+  list.sort((a,b)=>a.bad-b.bad||a.secs-b.secs||a.pcs-b.pcs||a.narrow-b.narrow||a.len-b.len);
+  st.segs=base.segs;st.pieces=base.pieces;
+  if(!list.length){toast('Couldn’t turn that shape into seams. Try moving a node.');analyzeRender();return}
+  tr.base=base;tr.opts=list;tr.pins=new Set();tr.tried=tried;$('#trPanel').hidden=false;traceFilter();status()}
+function traceFilter(last){const L=tr.opts.filter(o=>[...tr.pins].every(i=>o.through[i]));
+  if(!L.length){tr.pins.delete(last);toast('No layout keeps all of those edges running straight through.');return}
+  tr.list=L;traceShow(0);over();status()}
+function traceShow(i){tr.sel=i;const o=tr.list[i];st.segs=JSON.parse(JSON.stringify(o.segs));st.pieces=o.pieces.map(z=>({poly:z.poly,c:z.c}));analyzeRender(false);
+  const W=st.W,H=st.H,shown=tr.list.slice(0,12);
+  $('#trOpts').innerHTML=shown.map((o,j)=>`<button data-i="${j}" aria-pressed="${j===i}"><svg viewBox="-0.2 -0.2 ${W+0.4} ${H+0.4}">${o.pieces.map(z=>`<path d="${pathD(z.poly)}" fill="${z.c<0?'#123f31':esc((st.pal[z.c]||st.pal[0]).h)}" stroke="#000" stroke-opacity=".5" stroke-width="${Math.max(W,H)/150}"/>`).join('')}<path d="${pathD(tr.pts)}" fill="none" stroke="#f5b700" stroke-width="${Math.max(W,H)/90}"/></svg>${o.pcs} new piece${o.pcs===1?'':'s'} · ${o.secs} section${o.secs===1?'':'s'}${o.bad?'<br><span class="bad">needs a set-in seam</span>':o.narrow?`<br>${o.narrow} narrow`:''}</button>`).join('');
+  $('#trInfo').textContent=` ${tr.list.length} layout${tr.list.length===1?'':'s'}${tr.pins.size?` keep${tr.list.length===1?'s':''} your ${tr.pins.size} chosen edge${tr.pins.size>1?'s':''} straight through`:''}${tr.list.length>12?' (best 12 shown)':''}`}
+$('#trOpts').addEventListener('click',e=>{const b=e.target.closest('button');if(b)traceShow(+b.dataset.i)});
+$('#trUse').onclick=()=>{if(!tr.opts)return;const o=tr.list[tr.sel];st.segs=tr.base.segs;st.pieces=tr.base.pieces;push();st.segs=JSON.parse(JSON.stringify(o.segs));st.pieces=o.pieces.map(z=>({poly:z.poly,c:z.c}));
+  tr={pts:[],opts:null,list:[],sel:-1,pins:new Set(),base:null};$('#trPanel').hidden=true;commit();status();toast('Shape added. Undo takes it back out.')};
+$('#trCancel').onclick=()=>{traceCancel();over();status()};
 function status(){let h='';
   if(mode==='cut')h=pend?'<b>Click the end point</b> (or release the drag). The dashed line shows the full seam: it runs on to the next seam at each end. Shift snaps to 45°, Esc cancels.':'<b>Cut:</b> click two points, or drag. A line that starts or ends inside a piece runs on to the next seam. Snaps to corners, edges and the grid.';
+  else if(mode==='trace')h=tr.opts?'<b>Trace:</b> pick a layout below. Click an edge of your shape to keep it as a seam that runs straight through; the choices narrow down. Esc cancels.'
+    :tr.pts.length>=3?'<b>Trace:</b> keep clicking around the shape. Click the green first node, or press Enter, to finish. Backspace removes the last node.'
+    :'<b>Trace:</b> click to place nodes around a shape (they snap like Cut). Nothing is cut until you finish the shape and pick a layout.';
   else if(mode==='paint')h=`<b>Paint:</b> click or drag over pieces to fill with <b>${esc(fabName(cc))}</b>.`;
   else if(mode==='merge')h=mSel?'<b>Now click a neighbouring piece</b> to join it to the yellow one. Green means they make a straight-sided piece; red means they can’t. Esc cancels.':'<b>Merge:</b> click a piece, then the neighbour you want to join it to.';
   else if(mode==='delete')h='<b>Delete seam:</b> click a seam to remove it. Seams that ended on it run on to the next seam.';
