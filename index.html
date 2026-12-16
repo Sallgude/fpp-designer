@@ -88,6 +88,7 @@ button{cursor:pointer}
     <label class="tg"><input type="checkbox" id="oGrid" checked>Grid</label>
     <label class="tg"><input type="checkbox" id="oSnap" checked>Snap ¼″</label>
     <label class="tg"><input type="checkbox" id="oNums" checked>Numbers</label>
+    <label class="tg" title="Show the sewing order: a path through each section, numbered squares where sections join"><input type="checkbox" id="oOrder" checked>Order</label>
     <div class="seg" role="group" aria-label="Zoom"><button id="zOut" title="Zoom out (−)" aria-label="Zoom out">−</button><button id="zFit" title="Fit block (0)" style="min-width:64px">100%</button><button id="zIn" title="Zoom in (+)" aria-label="Zoom in">+</button></div>
     </span>
     <span class="bt" id="quiltTools" hidden>
@@ -211,6 +212,7 @@ details.more{margin:6px 0}details.more summary{font-size:15px;font-weight:500;mi
   <div class="row">
     <label class="f">Paper<select id="oPaper"><option value="letter">US Letter</option><option value="a4">A4</option></select></label>
     <label class="tg" style="color:var(--ink)"><input type="checkbox" id="oMirror" checked>Mirror templates</label>
+    <label class="tg" style="color:var(--ink)"><input type="checkbox" id="oPdfOrder" checked>Show sewing order</label>
   </div>
   <div class="row"><button class="btn pri" id="bPdf">Download pattern PDF</button><button class="btn" id="bCutPdf">Download full-size picture</button></div>
   <p class="note">The full-size picture prints the whole block right side up (not mirrored), with no seam allowance, to cut apart and use as guides when cutting fabric.</p>
@@ -283,6 +285,7 @@ details.more{margin:6px 0}details.more summary{font-size:15px;font-weight:500;mi
     <li><span><b>Print</b>Check the sewing plan, then Download pattern PDF and print at 100%. Fabric to buy works out yardage for your store.</span></li>
   </ol>
   <details><summary>Good to know</summary><ul>
+    <li>Order (toolbar) draws the sewing order: a line through each section from its first piece (circle) to its last (arrow), and a numbered square on each seam where sections join, in the order you join them. The PDFs show it too.</li>
     <li>Thick lines show the sections. The order with the fewest sections is chosen from the finished shapes, so you can draw in any order.</li>
     <li>Solid red pieces can’t be sewn with straight seams (they’d need a set-in “Y” seam). Delete or move a seam so a straight line runs all the way across.</li>
     <li>Red dashed outlines mark narrow pieces, which are fiddly to sew. Set the width under Sewing plan, or 0 to turn it off.</li>
@@ -484,12 +487,25 @@ const live=()=>st.pieces.filter(l=>l.c>=0),fabName=i=>i<0?'No fabric':(st.pal[i]
 const count=u=>u.t==='j'?count(u.u[0])+count(u.u[1]):u.p.length;
 function code(i){let s='';i++;while(i>0){const m=(i-1)%26;s=String.fromCharCode(65+m)+s;i=Math.floor((i-1)/26)}return s}
 function analyze(){const secs=[],lab=new Map(),steps=[],bad=[];
-  const walk=u=>{if(u.t==='s'){const nm=code(secs.length);u.n={poly:u.p.length===1?u.p[0].poly:outline(u.p.map(x=>x.poly))};secs.push({name:nm,u});u.p.forEach((l,i)=>lab.set(l,nm+(i+1)));return nm}
-    if(u.t==='x'){const names=u.p.map(pc=>walk({t:'s',p:[pc]}));bad.push(...u.p);steps.push({a:names.join(', '),b:'',bad:true});return names.join('+')}
+  const walk=u=>{if(u.t==='s'){const nm=code(secs.length);u.n={poly:u.p.length===1?u.p[0].poly:outline(u.p.map(x=>x.poly))};secs.push({name:nm,u});u.p.forEach((l,i)=>lab.set(l,nm+(i+1)));return {nm,ps:u.p}}
+    if(u.t==='x'){const names=u.p.map(pc=>walk({t:'s',p:[pc]}).nm);bad.push(...u.p);steps.push({a:names.join(', '),b:'',bad:true});return {nm:names.join('+'),ps:u.p}}
     const [x,y]=count(u.u[0])>=count(u.u[1])?u.u:[u.u[1],u.u[0]];const a=walk(x),b=walk(y);
-    steps.push({a,b});const nm=(a+'+'+b);return nm.length>14?'unit '+steps.length:nm};
+    steps.push({a:a.nm,b:b.nm,ga:a.ps,gb:b.ps});const nm=(a.nm+'+'+b.nm);return {nm:nm.length>14?'unit '+steps.length:nm,ps:[...a.ps,...b.ps]}};
   const L=live();if(L.length)walk(planSew(L,st.segs,dragging?250:4000));
   A={secs,lab,steps,bad,warn:narrowMin>0?L.filter(l=>minW(l.poly)<narrowMin-1e-9):[]}}
+
+/* ---------- assembly order: a path through each section's pieces, a numbered square on each join ---------- */
+/* middle of the seam where the two sides of a join meet */
+function joinPoint(stp){if(stp._jp!==undefined)return stp._jp;let pts=[],dir=null,org=null;
+  for(const p of stp.ga)for(let i=0;i<p.poly.length;i++){const a=p.poly[i],b=p.poly[(i+1)%p.poly.length];
+    for(const q of stp.gb)for(let j=0;j<q.poly.length;j++){const c=q.poly[j],d=q.poly[(j+1)%q.poly.length];if(!onLine(c,a,b)||!onLine(d,a,b))continue;
+      const u=sub(b,a),L2=dot(u,u),tc=dot(sub(c,a),u)/L2,td=dot(sub(d,a),u)/L2,lo=Math.max(0,Math.min(tc,td)),hi=Math.min(1,Math.max(tc,td));if(hi-lo<1e-4)continue;
+      pts.push([a[0]+u[0]*lo,a[1]+u[1]*lo],[a[0]+u[0]*hi,a[1]+u[1]*hi]);if(!dir){const l=Math.sqrt(L2);dir=[u[0]/l,u[1]/l];org=a}}}
+  if(!pts.length)return stp._jp=null;const ts=pts.map(v=>dot(sub(v,org),dir)),t0=Math.min(...ts),t1=Math.max(...ts),tm=(t0+t1)/2;
+  return stp._jp=[org[0]+dir[0]*tm,org[1]+dir[1]*tm]}
+/* the point each piece's path node sits on: its centre */
+const pathPts=sec=>sec.u.p.map(l=>centroid(l.poly));
+let showOrder=true;try{if(localStorage.getItem('fpp-designer-v1-order')==='0')showOrder=false}catch(e){}
 
 /* ---------- editor rendering ---------- */
 const svg=$('#ed'),gb=$('#gb'),go=$('#go');
@@ -523,8 +539,16 @@ function render(){const W=st.W,H=st.H;setView();const k=ppi();
   A.secs.forEach(sc=>{s+=`<path d="${pathD(sc.u.n.poly)}" fill="none" stroke="#0b0f0d" stroke-width="3" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>`});
   A.warn.forEach(l=>{s+=`<path d="${pathD(l.poly)}" fill="none" stroke="#ff4a36" stroke-width="2" stroke-dasharray="5 3" vector-effect="non-scaling-stroke"/>`});
   A.bad.forEach(l=>{s+=`<path d="${pathD(l.poly)}" fill="#ff4a36" fill-opacity=".35" stroke="#ff4a36" stroke-width="2.5" vector-effect="non-scaling-stroke"/>`});
+  if(showOrder&&!dragging){const w=1.6,dr=3/k,cr0=6/k;
+    for(const sc of A.secs){const P=pathPts(sc);if(P.length>1){s+=`<polyline points="${P.map(v=>v.join(',')).join(' ')}" fill="none" stroke="#0b0f0d" stroke-opacity=".55" stroke-width="${w+2}" vector-effect="non-scaling-stroke" stroke-linejoin="round"/><polyline points="${P.map(v=>v.join(',')).join(' ')}" fill="none" stroke="#ffffff" stroke-opacity=".9" stroke-width="${w}" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>`;
+        const a=P[P.length-2],b=P[P.length-1],d=sub(b,a),l=len(d);if(l>1e-6){const e=[d[0]/l,d[1]/l],n=[-e[1],e[0]],h=9/k,tip=[b[0]-e[0]*dr,b[1]-e[1]*dr];
+          s+=`<path d="M${tip[0]} ${tip[1]}L${tip[0]-e[0]*h+n[0]*h*0.5} ${tip[1]-e[1]*h+n[1]*h*0.5}L${tip[0]-e[0]*h-n[0]*h*0.5} ${tip[1]-e[1]*h-n[1]*h*0.5}Z" fill="#ffffff" stroke="#0b0f0d" stroke-width="1" vector-effect="non-scaling-stroke"/>`}
+        P.slice(1,-1).forEach(v=>{s+=`<circle cx="${v[0]}" cy="${v[1]}" r="${dr}" fill="#ffffff" stroke="#0b0f0d" stroke-width="1" vector-effect="non-scaling-stroke"/>`})}
+      s+=`<circle cx="${P[0][0]}" cy="${P[0][1]}" r="${cr0}" fill="none" stroke="#ffffff" stroke-width="2.2" vector-effect="non-scaling-stroke"/><circle cx="${P[0][0]}" cy="${P[0][1]}" r="${cr0}" fill="none" stroke="#0b0f0d" stroke-opacity=".6" stroke-width="0.8" vector-effect="non-scaling-stroke"/>`}
+    A.steps.forEach((stp,i)=>{if(stp.bad)return;const jp=joinPoint(stp);if(!jp)return;const h=9/k,fs=11/k;
+      s+=`<rect x="${jp[0]-h}" y="${jp[1]-h}" width="${2*h}" height="${2*h}" fill="#f5b700" stroke="#0b0f0d" stroke-width="1.2" vector-effect="non-scaling-stroke"/><text x="${jp[0]}" y="${jp[1]+fs*0.36}" font-size="${fs}" font-weight="700" text-anchor="middle" fill="#1b1600">${i+1}</text>`})}
   if(opt.nums){const fs=12/k;L.forEach(l=>{if(l.c<0||minW(l.poly)*k<16)return;const c=centroid(l.poly),cl=dark(col(l))?'#fff':'#111';
-    s+=`<text x="${c[0]}" y="${c[1]+fs*0.35}" font-size="${fs}" font-weight="600" fill="${cl}" text-anchor="middle" pointer-events="none">${esc(A.lab.get(l)||'')}</text>`})}
+    s+=`<text x="${c[0]}" y="${c[1]+fs*0.35}" font-size="${fs}" font-weight="600" fill="${cl}"${showOrder?` stroke="${esc(col(l))}" stroke-width="${3.5/k}" paint-order="stroke" stroke-linejoin="round"`:''} text-anchor="middle" pointer-events="none">${esc(A.lab.get(l)||'')}</text>`})}
   s+=`<rect x="0" y="0" width="${W}" height="${H}" fill="none" stroke="#0b0f0d" stroke-width="${L.some(l=>l.c<0)?1:3}" vector-effect="non-scaling-stroke"/>`;
   gb.innerHTML=s;over()}
 const ln=(a,b,c,w,extra='')=>`<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="${c}" stroke-width="${w}" vector-effect="non-scaling-stroke" stroke-linecap="round" ${extra}/>`;
@@ -647,6 +671,7 @@ function doRedo(){if(!redo.length)return;undo.push(snap());load(JSON.parse(redo.
 $('#bUndo').onclick=doUndo;$('#bRedo').onclick=doRedo;
 $('#oSym').onchange=e=>{sym=+e.target.value;try{localStorage.setItem(KEY+'-sym',sym)}catch(x){}over();status()};
 $('#bFlipX').onclick=()=>flip(0);$('#bFlipY').onclick=()=>flip(1);$('#bCopy').onclick=()=>copyHalf($('#sCopy').value);
+$('#oOrder').checked=showOrder;$('#oOrder').onchange=e=>{showOrder=e.target.checked;try{localStorage.setItem('fpp-designer-v1-order',showOrder?'1':'0')}catch(x){}render()};
 for(const [id,k] of [['oGrid','grid'],['oSnap','snap'],['oNums','nums']])$('#'+id).onchange=e=>{opt[k]=e.target.checked;render()};
 document.addEventListener('keyup',e=>{if(e.key===' '){spaceDown=false;svg.style.cursor=''}});
 document.addEventListener('keydown',e=>{if(e.target.matches('input,select,textarea')||!document.getElementById('wel').hidden||document.getElementById('vQuilt').getAttribute('aria-pressed')==='true')return;const k=e.key.toLowerCase();
@@ -750,7 +775,7 @@ function plan(){const L=live();let h='';
   if(A.warn.length)h+=`<p class="warn">${A.warn.length} narrow piece${A.warn.length>1?'s':''} under ${inch(narrowMin)}: ${A.warn.map(l=>esc(A.lab.get(l))).join(', ')}</p>`;
   h+='<details class="more"><summary>Sewing order</summary><ol class="plan">';
   A.secs.forEach(s=>{const p=s.u.p;h+=`<li><b>Section ${esc(s.name)}</b>: ${p.length===1?'one patch, cut with ¼″ allowance':'sew '+esc(s.name)+'1 → '+esc(s.name)+p.length}</li>`});
-  A.steps.forEach(s=>{h+=s.bad?`<li class="warn">Set in <b>${esc(s.a)}</b>: no straight-seam order exists for these</li>`:`<li>Join <b>${esc(s.a)}</b> to <b>${esc(s.b)}</b></li>`});
+  A.steps.forEach((s,i)=>{h+=s.bad?`<li class="warn">Set in <b>${esc(s.a)}</b>: no straight-seam order exists for these</li>`:`<li>Join ${i+1}: <b>${esc(s.a)}</b> to <b>${esc(s.b)}</b> (yellow square ${i+1})</li>`});
   $('#plan').innerHTML=h+'</ol></details>'}
 
 /* fabric to buy: each piece cut as the smallest rectangle around it plus 1/2" on every side, plus 20% for layout */
@@ -896,7 +921,17 @@ function pdfBytes(pages){const ob=['<< /Type /Catalog /Pages 2 0 R >>','','<< /T
   const x=out.length;out+=`xref\n0 ${ob.length+1}\n0000000000 65535 f \n`+offs.map(o=>String(o).padStart(10,'0')+' 00000 n \n').join('');
   out+=`trailer\n<< /Size ${ob.length+1} /Root 1 0 R >>\nstartxref\n${x}\n%%EOF`;return out}
 
-function buildPdf(mode){const cut=mode==='cut';const paper=$('#oPaper').value,[PW,PH]=paper==='a4'?[8.27,11.69]:[8.5,11],M=0.5,CW=PW-2*M,CH=PH-2*M,mir=$('#oMirror').checked;
+function pdfOrder(pg,secs,steps,T,scale){/* T maps block inches to page inches; scale = page inches per block inch */
+  const grey='#7a7a7a';
+  for(const sc of secs){const P=sc.pts.map(T);if(P.length>1){pg.poly(P,{stroke:grey,lw:0.7});pg.o.splice(pg.o.length-3,1);
+      const a=P[P.length-2],b=P[P.length-1],d=sub(b,a),l=len(d);if(l>1e-6){const e=[d[0]/l,d[1]/l],n=[-e[1],e[0]],h=0.09,back=Math.min(0.14,l*0.4),tip=[b[0]-e[0]*back,b[1]-e[1]*back];
+        pg.poly([tip,[tip[0]-e[0]*h+n[0]*h*0.45,tip[1]-e[1]*h+n[1]*h*0.45],[tip[0]-e[0]*h-n[0]*h*0.45,tip[1]-e[1]*h-n[1]*h*0.45]],{fill:grey,stroke:grey,lw:0.3})}
+      P.slice(1,-1).forEach(v=>pg.poly(circ(v,0.025),{fill:grey,stroke:grey,lw:0.3}))}
+    pg.poly(circ(P[0],0.15),{stroke:'#333333',lw:0.9})}
+  if(steps)steps.forEach((stp,i)=>{if(stp.bad)return;const jp=joinPoint(stp);if(!jp)return;const c=T(jp),h=0.075;
+    pg.poly([[c[0]-h,c[1]-h],[c[0]+h,c[1]-h],[c[0]+h,c[1]+h],[c[0]-h,c[1]+h]],{fill:'#ffffff',stroke:'#000000',lw:0.9});pg.text(c[0],c[1]+0.035,String(i+1),7,'c',true)})}
+const circ=(c,r)=>[...Array(14).keys()].map(i=>{const a=i*Math.PI/7;return [c[0]+r*Math.cos(a),c[1]+r*Math.sin(a)]});
+function buildPdf(mode){const ord=$('#oPdfOrder').checked;const cut=mode==='cut';const paper=$('#oPaper').value,[PW,PH]=paper==='a4'?[8.27,11.69]:[8.5,11],M=0.5,CW=PW-2*M,CH=PH-2*M,mir=$('#oMirror').checked;
   const pages=[],L=live(),name=st.name||'My block';let pg;
   const newPage=()=>{pg=new Pg(PW,PH);pages.push(pg);return pg};
   /* cover */
@@ -905,11 +940,13 @@ function buildPdf(mode){const cut=mode==='cut';const paper=$('#oPaper').value,[P
   st.pieces.filter(l=>l.c<0).forEach(l=>pg.poly(l.poly.map(T),{stroke:'#bbbbbb',lw:0.3,dash:'1 2'}));
   L.forEach(l=>pg.poly(l.poly.map(T),{fill:(st.pal[l.c]||st.pal[0]).h,stroke:'#333333',lw:0.4}));
   A.secs.forEach(sc=>pg.poly(sc.u.n.poly.map(T),{stroke:'#000000',lw:1.6}));
+  if(ord)pdfOrder(pg,A.secs.map(sc=>({pts:pathPts(sc)})),A.steps,T,s);
   L.forEach(l=>{if(minW(l.poly)*s<0.18)return;const c=T(centroid(l.poly));pg.text(c[0],c[1]+0.04,A.lab.get(l),Math.max(5,Math.min(9,minW(l.poly)*s*30)),'c',true,dark((st.pal[l.c]||st.pal[0]).h)?'#ffffff':'#000000')});
   let y=oy+st.H*s+0.4;const wrap=(t,sz,w)=>{const max=Math.max(20,Math.floor(w*72/(sz*0.52))),out=[];let cur='';for(const word of String(t).split(' ')){if(cur&&(cur+' '+word).length>max){out.push(cur);cur=word}else cur=cur?cur+' '+word:word}if(cur)out.push(cur);return out};
   const line=(t,sz=9.5,b=false,ind=0)=>{wrap(t,sz,CW-ind).forEach((ln,i)=>{if(y>PH-M-0.1){newPage();y=M+0.3}pg.text(M+ind+(i?0.2:0),y,ln,sz,'l',b);y+=sz/72*1.45})};
   line('Sewing order',12,true);
   A.secs.forEach(sc=>{const p=sc.u.p;line(p.length===1?`Section ${sc.name}: single patch - cut it from the template with the 1/4" allowance (no foundation needed).`:`Section ${sc.name}: foundation piece ${sc.name}1 to ${sc.name}${p.length} in number order, then trim on the dashed line.`,9.5,false,0.15)});
+  line('On the colour picture above: the grey line runs through each section in sewing order (circle = first piece), and the numbered squares show the order to join sections.',8.5,false,0.15);
   A.steps.forEach((st2,i)=>line(st2.bad?`Join ${i+1}: pieces ${st2.a} can't be joined with straight seams - they need set-in (Y) seams.`:`Join ${i+1}: sew ${st2.a} to ${st2.b} along their shared straight edge.`,9.5,false,0.15));
   if(A.warn.length)line(`Narrow pieces (under ${narrowMin.toFixed(3).replace(/0+$/,'').replace(/\.$/,'')}" finished): ${A.warn.map(l=>A.lab.get(l)).join(', ')}`,9.5,false,0.15);
   y+=0.1;line('Fabrics',12,true);
@@ -940,7 +977,7 @@ function buildPdf(mode){const cut=mode==='cut';const paper=$('#oPaper').value,[P
   const pip=(P,x)=>{let ins=false;for(let i=0,j=P.length-1;i<P.length;j=i++){const a=P[i],b=P[j];if((a[1]>x[1])!==(b[1]>x[1])&&x[0]<(b[0]-a[0])*(x[1]-a[1])/(b[1]-a[1])+a[0])ins=!ins}return ins};
   let header=null;
   const secs=A.secs.map(sc=>{const f=v=>mir?[-v[0],v[1]]:v;
-    return {joins:joinsOf(sc).map(j=>({a:f(j.a),b:f(j.b),lab:j.lab,marks:j.marks.map(f)})),name:sc.name,n:sc.u.p.length,al:offset(sc.u.n.poly,0.25).map(f),out:sc.u.n.poly.map(f),ps:sc.u.p.map(l=>({P:l.poly.map(f),lab:A.lab.get(l),c:st.pal[l.c]||st.pal[0],num:l.c+1,w:minW(l.poly)}))}});
+    return {srcSec:sc,joins:joinsOf(sc).map(j=>({a:f(j.a),b:f(j.b),lab:j.lab,marks:j.marks.map(f)})),name:sc.name,n:sc.u.p.length,al:offset(sc.u.n.poly,0.25).map(f),out:sc.u.n.poly.map(f),ps:sc.u.p.map(l=>({P:l.poly.map(f),lab:A.lab.get(l),c:st.pal[l.c]||st.pal[0],num:l.c+1,w:minW(l.poly)}))}});
   const angles=P=>{const H=hull(P);let best=[0,Infinity];for(let i=0;i<H.length;i++){const e=sub(H[(i+1)%H.length],H[i]),a=-Math.atan2(e[1],e[0]),q=bbox(rot(H,a)),ar=(q[2]-q[0])*(q[3]-q[1]);if(ar<best[1]-1e-9)best=[a,ar]}
     return [0,Math.PI/2,best[0],best[0]+Math.PI/2]};
   const packDraw=secs=>{
@@ -1007,9 +1044,10 @@ function buildPdf(mode){const cut=mode==='cut';const paper=$('#oPaper').value,[P
   const pagesF=bestPack.pagesG,places=bestPack.places;
   if(!header)header=()=>{pg.text(M,M+0.15,`${name}  -  section templates${mir?' (mirrored)':''}`,9,'l',true);
     pg.text(M,M+0.30,'Sew each section in number order. "patch" = cut on the dashed line, no foundation. Tiles: overlap at the dotted line and tape.',7);
-    pg.text(M,M+0.41,'In the seam allowance: the piece it joins, and ticks where seams meet it - match them up when joining. (Numbers) are fabric numbers.',7);
+    pg.text(M,M+0.41,'Seam allowance: the piece it joins, and ticks to match up. Grey line: sewing order (circle = first piece). (Numbers) are fabric numbers.',7);
     const rx=PW-M-1;pg.line([rx,M+0.12],[rx+1,M+0.12],{lw:0.8});pg.line([rx,M+0.04],[rx,M+0.2],{lw:0.8});pg.line([rx+1,M+0.04],[rx+1,M+0.2],{lw:0.8});pg.text(rx+0.5,M+0.33,'1 inch',7,'c')};
   const drawSec=(sc,a,x0,y0,ox,oy)=>{const T2=v=>{const [x,y]=rot([v],a)[0];return [x-x0+ox,y-y0+oy]};
+    if(ord){const f=v=>(!cut&&mir)?[-v[0],v[1]]:v;if(sc.picture)pdfOrder(pg,A.secs.map(q=>({pts:pathPts(q)})),A.steps,T2,1);else if(sc.srcSec)pdfOrder(pg,[{pts:pathPts(sc.srcSec).map(f)}],null,T2,1)}
     if(!sc.picture)pg.poly(sc.al.map(T2),sc.ds?{stroke:'#000000',lw:0.5}:{stroke:'#444444',lw:0.6,dash:'4 3'});
     if(sc.sew)for(const i of sc.sew){const a=sc.out[i],b=sc.out[(i+1)%sc.out.length],u=sub(b,a),L=len(u),e=[u[0]/L,u[1]/L];let n=[e[1],-e[0]];
       if(pip(sc.out,[(a[0]+b[0])/2+n[0]*0.05,(a[1]+b[1])/2+n[1]*0.05]))n=[-n[0],-n[1]];
@@ -1020,13 +1058,14 @@ function buildPdf(mode){const cut=mode==='cut';const paper=$('#oPaper').value,[P
       const t='ALIGN',sz=5.5,w=t.length*sz*0.55/72;if(L>w+0.1){const m=[(a[0]+b[0])/2+n[0]*0.125,(a[1]+b[1])/2+n[1]*0.125],c=T2(m),p1=T2([m[0]+e[0],m[1]+e[1]]);let d=sub(p1,c);
         if(d[0]<-1e-9||(Math.abs(d[0])<1e-9&&d[1]>0))d=[-d[0],-d[1]];const up=[d[1],-d[0]];pg.textR(c[0]-d[0]*w/2-up[0]*(sz*0.35/72),c[1]-d[1]*w/2-up[1]*(sz*0.35/72),t,sz,Math.atan2(-d[1],d[0]))}}
     sc.ps.forEach(p=>{pg.poly(p.P.map(T2),{stroke:'#000000',lw:0.6});const c=T2(centroid(p.P)),sz=Math.max(6,Math.min(12,p.w*16));
+      if(ord){const w=String(p.lab).length*sz*0.56/72+0.04,h=sz/72;pg.poly([[c[0]-w/2,c[1]-h*0.95],[c[0]+w/2,c[1]-h*0.95],[c[0]+w/2,c[1]+h*0.3],[c[0]-w/2,c[1]+h*0.3]],{fill:'#ffffff',stroke:null})}
       pg.text(c[0],c[1],p.lab,sz,'c',true);
       /* fabric: its name if it fits across the piece, otherwise its number from the designer */
       const P2=p.P.map(T2),y2=c[1]+sz/72*0.85+0.03,chord=yy=>{let lo=Infinity,hi=-Infinity;for(let i=0;i<P2.length;i++){const a=P2[i],b=P2[(i+1)%P2.length];
         if(a[1]!==b[1]&&(a[1]-yy)*(b[1]-yy)<=0){const x=a[0]+(yy-a[1])*(b[0]-a[0])/(b[1]-a[1]);lo=Math.min(lo,x);hi=Math.max(hi,x)}}return hi>lo?hi-lo:0};
       const room=Math.min(chord(y2-0.03),chord(y2+0.03))-0.06;let put=false;
-      for(const fs of [Math.max(5,Math.min(7.5,sz*0.6)),5,4.2]){const t=`${p.c.n} (${p.num})`,w=t.length*fs*0.52/72;if(w<=room){pg.text(c[0],y2+fs/72*0.3,t,fs,'c');put=true;break}}
-      if(!put)pg.text(c[0],y2+0.02,`(${p.num})`,5,'c')});
+      for(const fs of [Math.max(5,Math.min(7.5,sz*0.6)),5,4.2]){const t=`${p.c.n} (${p.num})`,w=t.length*fs*0.52/72;if(w<=room){if(ord){const hh=fs/72;pg.poly([[c[0]-w/2-0.02,y2-hh*0.65],[c[0]+w/2+0.02,y2-hh*0.65],[c[0]+w/2+0.02,y2+hh*0.55],[c[0]-w/2-0.02,y2+hh*0.55]],{fill:'#ffffff',stroke:null})}pg.text(c[0],y2+fs/72*0.3,t,fs,'c');put=true;break}}
+      if(!put){if(ord){const w=String(p.num).length*5*0.55/72+0.06;pg.poly([[c[0]-w/2,y2-0.05],[c[0]+w/2,y2-0.05],[c[0]+w/2,y2+0.04],[c[0]-w/2,y2+0.04]],{fill:'#ffffff',stroke:null})}pg.text(c[0],y2+0.02,`(${p.num})`,5,'c')}});
     pg.poly(sc.out.map(T2),{stroke:'#000000',lw:1.2});if(sc.secs)sc.secs.forEach(P=>pg.poly(P.map(T2),{stroke:'#000000',lw:1.2}));
     const done=[];
     for(const j of sc.joins){const u=sub(j.b,j.a),L=len(u);if(L<1e-6)continue;const e=[u[0]/L,u[1]/L],m=[(j.a[0]+j.b[0])/2,(j.a[1]+j.b[1])/2];
@@ -1056,7 +1095,7 @@ function buildPdf(mode){const cut=mode==='cut';const paper=$('#oPaper').value,[P
         ps:Lv.map(l=>({P:l.poly,lab:A.lab.get(l),c:st.pal[l.c]||st.pal[0],num:l.c+1,w:minW(l.poly)}))};
       header=()=>{pg.text(M,M+0.15,`${name}  -  full-size picture (right side up, not mirrored)`,9,'l',true);
         pg.text(M,M+0.30,'Finished size, no seam allowance. Cut the pieces apart to use as guides, and add your own allowance when cutting fabric.',7);
-        pg.text(M,M+0.41,'Tiles: overlap at the dotted line and tape. Thick lines are section edges. (Numbers) are fabric numbers.',7);
+        pg.text(M,M+0.41,'Tiles: overlap at the dotted line and tape. Grey line: sewing order in each section (circle = first). Squares: join order.',7);
         const rx=PW-M-1;pg.line([rx,M+0.12],[rx+1,M+0.12],{lw:0.8});pg.line([rx,M+0.04],[rx,M+0.2],{lw:0.8});pg.line([rx+1,M+0.04],[rx+1,M+0.2],{lw:0.8});pg.text(rx+0.5,M+0.33,'1 inch',7,'c')};
       packDraw([item])}}
   return pdfBytes(pages)}
