@@ -1,5 +1,5 @@
 // Offline support. Change VERSION whenever you upload a new index.html, so phones pick it up.
-const VERSION = '2026-12-16';
+const VERSION = '2026-12-16b';
 const CACHE = 'fpp-designer-' + VERSION;
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
 
